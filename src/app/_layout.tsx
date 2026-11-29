@@ -9,6 +9,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../lib/theme';
 import { kvGet } from '../lib/db';
 import { initPurchases } from '../lib/purchases';
+import { applyPushConsent } from '../lib/push';
 import { Press } from '../components/Press';
 
 function LockGate({ children }: { children: React.ReactNode }) {
@@ -58,6 +59,7 @@ export default function RootLayout() {
   const t = useTheme();
   useEffect(() => {
     initPurchases();
+    applyPushConsent();
   }, []);
 
   return (
