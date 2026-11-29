@@ -7,6 +7,7 @@ import * as StoreReview from 'expo-store-review';
 import { Press } from '../components/Press';
 import { CONFIG } from '../config';
 import { kvGet, kvSet } from '../lib/db';
+import { pushTipsEnabled, setPushConsent } from '../lib/push';
 import { restore, usePlus } from '../lib/purchases';
 import { useTheme } from '../lib/theme';
 
@@ -32,6 +33,7 @@ export default function Settings() {
   const t = useTheme();
   const plus = usePlus();
   const [lock, setLock] = useState(kvGet('lock') === '1');
+  const [tips, setTips] = useState(pushTipsEnabled());
 
   const toggleLock = async (v: boolean) => {
     if (v) {
@@ -68,6 +70,12 @@ export default function Settings() {
           label="Lock with Face ID"
           sub="Ask to unlock each time you open the app"
           right={<Switch value={lock} onValueChange={toggleLock} />}
+        />
+        <Row
+          icon="notifications"
+          label="Tips and updates"
+          sub="Occasional push notifications. Off by default; deadline reminders work either way"
+          right={<Switch value={tips} onValueChange={(v) => { setTips(v); setPushConsent(v); }} />}
         />
 
         <View style={[s.privacy, { backgroundColor: t.goodSoft }]}>

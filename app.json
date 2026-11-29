@@ -114,7 +114,12 @@
           }
         }
       ],
-      "./plugins/no-push-entitlement.js",
+      [
+        "onesignal-expo-plugin",
+        {
+          "mode": "production"
+        }
+      ],
       [
         "expo-notifications",
         {
