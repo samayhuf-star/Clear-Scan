@@ -11,7 +11,7 @@ export const CONFIG = {
     lifetime: 'com.samayhuf.clearscan.pro.lifetime',
   },
   // Used only until StoreKit returns a localized price. US prices of the products above.
-  fallbackPrices: { weekly: '$1.99', monthly: '$2.99', yearly: '$19.99', lifetime: '$39.99' },
+  fallbackPrices: { weekly: '$2.99', monthly: '$5.99', yearly: '$29.99', lifetime: '$39.99' },
   // Used only until StoreKit returns the introductory offer. Lifetime has none.
   fallbackTrials: { weekly: '7 days', monthly: '7 days', yearly: '7 days' },
   // OneSignal App ID (public, not a secret). Remote push stays off until the user opts in.
