@@ -9,6 +9,7 @@ import { CONFIG } from '../config';
 import { kvGet, kvSet } from '../lib/db';
 import { pushTipsEnabled, setPushConsent } from '../lib/push';
 import { restore, usePlus } from '../lib/purchases';
+import { PURCHASE_COPY, restoreFailureAlert } from '../lib/purchaseMessages';
 import { useTheme } from '../lib/theme';
 
 type Icon = React.ComponentProps<typeof Ionicons>['name'];
@@ -99,9 +100,10 @@ export default function Settings() {
         <Row icon="refresh" label="Restore Purchases" onPress={async () => {
           try {
             const ok = await restore();
-            Alert.alert(ok ? 'Restored' : 'Nothing to restore', ok ? 'Keptly Plus is active again.' : 'No active Keptly Plus purchase was found on this Apple ID.');
-          } catch (e: any) {
-            Alert.alert('Restore failed', e?.message ?? 'Please try again.');
+            Alert.alert(ok ? 'Restored' : PURCHASE_COPY.nothingToRestoreTitle, ok ? 'Keptly Plus is active again.' : PURCHASE_COPY.nothingToRestoreBody);
+          } catch {
+            const alert = restoreFailureAlert();
+            Alert.alert(alert.title, alert.message);
           }
         }} />
         <Row icon="help-circle" label="How to use Keptly" sub="Scan, books, filters, PDF, deadlines" onPress={() => router.push('/howto')} />

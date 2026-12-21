@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, Text, View } from 'react-native';
-import { Stack } from 'expo-router';
+import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -11,6 +11,7 @@ import { kvGet } from '../lib/db';
 import { initPurchases } from '../lib/purchases';
 import { applyPushConsent } from '../lib/push';
 import { Press } from '../components/Press';
+import { AppErrorBoundary, ErrorFallback } from '../components/ErrorBoundary';
 
 function LockGate({ children }: { children: React.ReactNode }) {
   const t = useTheme();
@@ -55,10 +56,10 @@ function LockGate({ children }: { children: React.ReactNode }) {
   );
 }
 
-export default function RootLayout() {
+function RootLayoutInner() {
   const t = useTheme();
   useEffect(() => {
-    initPurchases();
+    initPurchases().catch(() => {});
     applyPushConsent();
   }, []);
 
@@ -81,6 +82,18 @@ export default function RootLayout() {
         </LockGate>
       </SafeAreaProvider>
     </GestureHandlerRootView>
+  );
+}
+
+export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
+  return <ErrorFallback onRetry={retry} />;
+}
+
+export default function RootLayout() {
+  return (
+    <AppErrorBoundary>
+      <RootLayoutInner />
+    </AppErrorBoundary>
   );
 }
 

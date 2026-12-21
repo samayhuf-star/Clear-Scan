@@ -1,8 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
-import Purchases, { type CustomerInfo, type PurchasesOfferings, type PurchasesPackage, type PurchasesStoreProduct } from 'react-native-purchases';
+import type { CustomerInfo, PurchasesOfferings, PurchasesPackage, PurchasesStoreProduct } from 'react-native-purchases';
 import { CONFIG } from '../config';
-import type { PlanId } from './offerCopy';
+import { emptyOffer, offerIsReady, productOf, type LoadedPlan, type Offer, type OfferLoadResult } from './offerLoad';
+import { PURCHASE_COPY, isUserCancelledPurchase } from './purchaseMessages';
+import { loadPurchasesSdk, type PurchasesSdk } from './purchasesNative';
+
+export type { LoadedPlan, Offer, OfferLoadResult };
+export { emptyOffer, productOf };
 
 let configured = false;
 let plus = false;
@@ -17,17 +22,24 @@ function fromInfo(info: CustomerInfo) {
   setPlus(Boolean(info.entitlements.active[CONFIG.entitlementId]));
 }
 
+function sdk(): PurchasesSdk | null {
+  return loadPurchasesSdk();
+}
+
 export const purchasesReady = () => configured;
 
 export async function initPurchases() {
   if (configured || Platform.OS !== 'ios' || !CONFIG.revenueCatIosKey) return;
+  const Purchases = sdk();
+  if (!Purchases) return;
   try {
     Purchases.configure({ apiKey: CONFIG.revenueCatIosKey });
     configured = true;
     Purchases.addCustomerInfoUpdateListener(fromInfo);
     fromInfo(await Purchases.getCustomerInfo());
   } catch {
-    // Offline or not yet configured: the app keeps working on the free core.
+    configured = false;
+    // Offline, missing native module, or not yet configured: the app keeps working on the free core.
   }
 }
 
@@ -41,11 +53,6 @@ export function usePlus(): boolean {
   }, []);
   return v;
 }
-
-export type LoadedPlan = { pkg?: PurchasesPackage; product?: PurchasesStoreProduct };
-export type Offer = Record<PlanId, LoadedPlan>;
-
-export const emptyOffer = (): Offer => ({ yearly: {}, monthly: {}, weekly: {}, lifetime: {} });
 
 function sameProduct(identifier: string, productId: string) {
   return identifier === productId || identifier.startsWith(`${productId}:`);
@@ -71,11 +78,7 @@ function pick(pkgs: PurchasesPackage[], productId: string, type: PurchasesPackag
   return pkgs.find((p) => sameProduct(p.product.identifier, productId)) ?? pkgs.find((p) => p.packageType === type);
 }
 
-export function productOf(plan: LoadedPlan | undefined): PurchasesStoreProduct | undefined {
-  return plan?.pkg?.product ?? plan?.product;
-}
-
-async function attachStoreProducts(offer: Offer) {
+async function attachStoreProducts(Purchases: PurchasesSdk, offer: Offer) {
   const missingSubs = (['weekly', 'monthly', 'yearly'] as const).filter((id) => !offer[id].pkg);
   if (missingSubs.length) {
     try {
@@ -100,8 +103,14 @@ async function attachStoreProducts(offer: Offer) {
   }
 }
 
-export async function loadOffer(): Promise<Offer> {
-  if (!configured) return emptyOffer();
+function unavailable(offer: Offer = emptyOffer()): OfferLoadResult {
+  return { status: 'unavailable', offer, message: PURCHASE_COPY.unavailableBody };
+}
+
+export async function loadOffer(): Promise<OfferLoadResult> {
+  if (!configured) await initPurchases();
+  const Purchases = sdk();
+  if (!configured || !Purchases) return unavailable();
   try {
     const offerings = await Purchases.getOfferings();
     const pkgs = uniquePackages(offerings);
@@ -111,10 +120,11 @@ export async function loadOffer(): Promise<Offer> {
       yearly: { pkg: pick(pkgs, CONFIG.products.yearly, Purchases.PACKAGE_TYPE.ANNUAL) },
       lifetime: { pkg: pick(pkgs, CONFIG.products.lifetime, Purchases.PACKAGE_TYPE.LIFETIME) },
     };
-    await attachStoreProducts(offer);
-    return offer;
+    await attachStoreProducts(Purchases, offer);
+    if (!offerIsReady(offer)) return unavailable(offer);
+    return { status: 'ready', offer };
   } catch {
-    return emptyOffer();
+    return unavailable();
   }
 }
 
@@ -125,22 +135,28 @@ function unlocked(info: CustomerInfo) {
 
 /** Returns true when the purchase unlocked Plus. User cancellation returns false. */
 export async function buyPlan(plan: LoadedPlan): Promise<boolean> {
+  const Purchases = sdk();
+  if (!Purchases) throw new Error(PURCHASE_COPY.purchaseFailedBody);
   try {
-    const result = plan.pkg
-      ? await Purchases.purchasePackage(plan.pkg)
-      : plan.product
-        ? await Purchases.purchaseStoreProduct(plan.product)
+    const pkg = plan.pkg as PurchasesPackage | undefined;
+    const product = plan.product as PurchasesStoreProduct | undefined;
+    const result = pkg
+      ? await Purchases.purchasePackage(pkg)
+      : product
+        ? await Purchases.purchaseStoreProduct(product)
         : null;
     if (!result) return false;
     return unlocked(result.customerInfo);
-  } catch (e: any) {
-    if (e?.userCancelled) return false;
+  } catch (e: unknown) {
+    if (isUserCancelledPurchase(e)) return false;
     throw e;
   }
 }
 
 export async function restore(): Promise<boolean> {
-  if (!configured) return false;
+  if (!configured) await initPurchases();
+  const Purchases = sdk();
+  if (!configured || !Purchases) return false;
   const info = await Purchases.restorePurchases();
   fromInfo(info);
   return Boolean(info.entitlements.active[CONFIG.entitlementId]);
