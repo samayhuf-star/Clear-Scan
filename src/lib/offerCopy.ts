@@ -1,4 +1,4 @@
-/** Paywall strings derived from a StoreKit product, with App Store fallbacks. */
+/** Paywall strings derived from a live StoreKit product. Prices and trials are never invented. */
 
 export type PlanId = 'yearly' | 'monthly' | 'weekly' | 'lifetime';
 
@@ -12,7 +12,7 @@ export type ProductLike = {
   priceString: string;
   price: number;
   introPrice: IntroLike;
-} | null;
+};
 
 const PERIOD: Record<Exclude<PlanId, 'lifetime'>, { per: string; billed: string }> = {
   yearly: { per: 'year', billed: 'Billed once a year' },
@@ -42,12 +42,9 @@ export type PlanCopy = {
   trial: string | null;
 };
 
-/**
- * When `product` is missing, `fallbackTrial` is the introductory offer configured
- * for that product. Once StoreKit returns a product, only its own intro price is used.
- */
-export function planCopy(id: PlanId, product: ProductLike, fallbackPrice: string, fallbackTrial: string | null): PlanCopy {
-  const price = product?.priceString || fallbackPrice;
+/** Builds paywall copy from the StoreKit product. Trial text comes only from that product. */
+export function planCopy(id: PlanId, product: ProductLike): PlanCopy {
+  const price = product.priceString;
   if (id === 'lifetime') {
     return {
       price,
@@ -56,7 +53,7 @@ export function planCopy(id: PlanId, product: ProductLike, fallbackPrice: string
       trial: null,
     };
   }
-  const trial = product ? trialLength(product.introPrice) : fallbackTrial;
+  const trial = trialLength(product.introPrice);
   const { per, billed } = PERIOD[id];
   if (trial) {
     return {

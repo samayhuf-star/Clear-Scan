@@ -10,10 +10,6 @@ export const CONFIG = {
     yearly: 'com.samayhuf.clearscan.pro.yearly',
     lifetime: 'com.samayhuf.clearscan.pro.lifetime',
   },
-  // Used only until StoreKit returns a localized price. US prices of the products above.
-  fallbackPrices: { weekly: '$2.99', monthly: '$5.99', yearly: '$29.99', lifetime: '$39.99' },
-  // Used only until StoreKit returns the introductory offer. Lifetime has none.
-  fallbackTrials: { weekly: '7 days', monthly: '7 days', yearly: '7 days' },
   // OneSignal App ID (public, not a secret). Remote push stays off until the user opts in.
   oneSignalAppId: process.env.EXPO_PUBLIC_ONESIGNAL_APP_ID || '6460916c-6a0c-4bb0-9ea2-18b26d39dbf7',
   privacyUrl: 'https://samayhuf-star.github.io/app-legal/clearscan/privacy.html',

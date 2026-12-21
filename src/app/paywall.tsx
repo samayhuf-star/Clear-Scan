@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -9,7 +9,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Press } from '../components/Press';
 import { CONFIG } from '../config';
 import { ctaLabel, planCopy, selectionDisclosure, yearlySavingsPercent, type PlanId } from '../lib/offerCopy';
-import { buyPlan, emptyOffer, loadOffer, productOf, purchasesReady, restore, usePlus, type Offer } from '../lib/purchases';
+import { availablePlanIds, emptyOffer, paywallPhase, preferredPlan, productOf, type Offer } from '../lib/offerLoad';
+import { PURCHASE_COPY, purchaseFailureAlert, restoreFailureAlert } from '../lib/purchaseMessages';
+import { buyPlan, loadOffer, restore, usePlus } from '../lib/purchases';
 
 const BENEFITS: { icon: React.ComponentProps<typeof Ionicons>['name']; title: string; sub: string }[] = [
   { icon: 'albums', title: 'Auto-sort by type', sub: 'Receipts, invoices, IDs and letters filed for you' },
@@ -19,47 +21,81 @@ const BENEFITS: { icon: React.ComponentProps<typeof Ionicons>['name']; title: st
 const LEGAL =
   'Payment is charged to your Apple ID at confirmation of purchase. A subscription renews automatically unless you cancel at least 24 hours before the end of the trial or the current period. Your account is charged for renewal within 24 hours before the period ends, at the price shown. Manage or cancel in your Apple ID account settings. Any unused part of a free trial is forfeited if you buy another plan. Lifetime is a one-time purchase and does not renew.';
 
+const PLAN_LABEL: Record<PlanId, string> = {
+  yearly: 'Yearly',
+  monthly: 'Monthly',
+  weekly: 'Weekly',
+  lifetime: 'Lifetime',
+};
+
 export default function Paywall() {
   const insets = useSafeAreaInsets();
   const plus = usePlus();
-  const [offer, setOffer] = useState<Offer>(emptyOffer);
+  const [offer, setOffer] = useState<Offer>(emptyOffer());
+  const [loading, setLoading] = useState(true);
   const [plan, setPlan] = useState<PlanId>('yearly');
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    loadOffer().then(setOffer);
+  const applyResult = useCallback((result: Awaited<ReturnType<typeof loadOffer>>) => {
+    setOffer(result.offer);
+    if (result.status === 'ready') setPlan((current) => preferredPlan(result.offer, current));
   }, []);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      applyResult(await loadOffer());
+    } catch {
+      setOffer(emptyOffer());
+    } finally {
+      setLoading(false);
+    }
+  }, [applyResult]);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadOffer()
+      .then((result) => {
+        if (!cancelled) applyResult(result);
+      })
+      .catch(() => {
+        if (!cancelled) setOffer(emptyOffer());
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [applyResult]);
 
   useEffect(() => {
     if (plus) router.back();
   }, [plus]);
 
-  const copyFor = (id: PlanId) => {
-    const product = productOf(offer[id]);
-    const fallbackTrial = id === 'lifetime' ? null : CONFIG.fallbackTrials[id];
-    return planCopy(id, product ? { priceString: product.priceString, price: product.price, introPrice: product.introPrice } : null, CONFIG.fallbackPrices[id], fallbackTrial);
-  };
-
-  const selected = copyFor(plan);
+  const phase = paywallPhase(loading, offer);
+  const plans = availablePlanIds(offer);
+  const selectedProduct = productOf(offer[plan]);
+  const selected = selectedProduct ? planCopy(plan, selectedProduct) : null;
   const savings = yearlySavingsPercent(productOf(offer.monthly)?.price, productOf(offer.yearly)?.price);
 
   const onBuy = async () => {
+    if (phase !== 'ready') {
+      await refresh();
+      return;
+    }
     const loaded = offer[plan];
     if (!loaded.pkg && !loaded.product) {
-      Alert.alert(
-        purchasesReady() ? 'Plans unavailable' : 'Purchases not set up yet',
-        purchasesReady()
-          ? 'We could not load the plans. Check your connection and try again.'
-          : 'This build has no App Store connection configured yet.'
-      );
+      Alert.alert(PURCHASE_COPY.unavailableTitle, PURCHASE_COPY.unavailableBody);
       return;
     }
     setBusy(true);
     try {
       const ok = await buyPlan(loaded);
       if (ok) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    } catch (e: any) {
-      Alert.alert('Purchase failed', e?.message ?? 'Please try again.');
+    } catch (e: unknown) {
+      const alert = purchaseFailureAlert(e);
+      if (alert) Alert.alert(alert.title, alert.message);
     } finally {
       setBusy(false);
     }
@@ -69,9 +105,10 @@ export default function Paywall() {
     setBusy(true);
     try {
       const ok = await restore();
-      if (!ok) Alert.alert('Nothing to restore', 'We could not find an active Keptly Plus purchase on this Apple ID.');
-    } catch (e: any) {
-      Alert.alert('Restore failed', e?.message ?? 'Please try again.');
+      if (!ok) Alert.alert(PURCHASE_COPY.nothingToRestoreTitle, PURCHASE_COPY.nothingToRestoreBody);
+    } catch {
+      const alert = restoreFailureAlert();
+      Alert.alert(alert.title, alert.message);
     } finally {
       setBusy(false);
     }
@@ -114,48 +151,62 @@ export default function Paywall() {
           <Text style={s.freeText}>Always free: no watermark, OCR, search, PDF export, app lock.</Text>
         </Animated.View>
 
-        <View style={{ flexDirection: 'row', gap: 12, marginTop: 22 }}>
-          <PlanCard
-            active={plan === 'yearly'}
-            onPress={() => setPlan('yearly')}
-            label="Yearly"
-            headline={copyFor('yearly').headline}
-            note={savings != null ? `About ${savings}% less than monthly` : copyFor('yearly').note}
-            badge="BEST VALUE"
-          />
-          <PlanCard
-            active={plan === 'monthly'}
-            onPress={() => setPlan('monthly')}
-            label="Monthly"
-            headline={copyFor('monthly').headline}
-            note={copyFor('monthly').note}
-          />
-        </View>
-        <View style={{ flexDirection: 'row', gap: 12, marginTop: 12 }}>
-          {productOf(offer.weekly) ? (
-          <PlanCard
-            active={plan === 'weekly'}
-            onPress={() => setPlan('weekly')}
-            label="Weekly"
-            headline={copyFor('weekly').headline}
-            note={copyFor('weekly').note}
-          />
-          ) : null}
-          <PlanCard
-            active={plan === 'lifetime'}
-            onPress={() => setPlan('lifetime')}
-            label="Lifetime"
-            headline={copyFor('lifetime').headline}
-            note={copyFor('lifetime').note}
-          />
-        </View>
+        {phase === 'loading' ? (
+          <View style={s.stateBox} accessibilityLabel={PURCHASE_COPY.loadingPrices}>
+            <ActivityIndicator color="#fff" />
+            <Text style={s.stateText}>{PURCHASE_COPY.loadingPrices}</Text>
+          </View>
+        ) : null}
+
+        {phase === 'unavailable' ? (
+          <View style={s.stateBox}>
+            <Text style={s.stateTitle}>{PURCHASE_COPY.unavailableTitle}</Text>
+            <Text style={s.stateText}>{PURCHASE_COPY.unavailableBody}</Text>
+            <Press onPress={refresh} style={s.retry} accessibilityLabel={PURCHASE_COPY.retry}>
+              <Text style={s.retryText}>{PURCHASE_COPY.retry}</Text>
+            </Press>
+          </View>
+        ) : null}
+
+        {phase === 'ready' ? (
+          <>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 22 }}>
+              {plans.map((id) => {
+                const product = productOf(offer[id]);
+                if (!product) return null;
+                const copy = planCopy(id, product);
+                return (
+                  <PlanCard
+                    key={id}
+                    active={plan === id}
+                    onPress={() => setPlan(id)}
+                    label={PLAN_LABEL[id]}
+                    headline={copy.headline}
+                    note={id === 'yearly' && savings != null ? `About ${savings}% less than monthly` : copy.note}
+                    badge={id === 'yearly' ? 'BEST VALUE' : undefined}
+                  />
+                );
+              })}
+            </View>
+          </>
+        ) : null}
       </ScrollView>
 
       <View style={[s.footer, { paddingBottom: insets.bottom + 12 }]}>
-        <Press haptic="medium" onPress={onBuy} disabled={busy} style={s.cta} accessibilityLabel={ctaLabel(plan, selected)}>
-          {busy ? <ActivityIndicator color="#fff" /> : <Text style={s.ctaText}>{ctaLabel(plan, selected)}</Text>}
+        <Press
+          haptic="medium"
+          onPress={onBuy}
+          disabled={busy || phase === 'loading'}
+          style={s.cta}
+          accessibilityLabel={phase === 'ready' && selected ? ctaLabel(plan, selected) : phase === 'unavailable' ? PURCHASE_COPY.retry : PURCHASE_COPY.loadingPrices}
+        >
+          {busy || phase === 'loading' ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <Text style={s.ctaText}>{phase === 'ready' && selected ? ctaLabel(plan, selected) : phase === 'unavailable' ? PURCHASE_COPY.retry : PURCHASE_COPY.loadingPrices}</Text>
+          )}
         </Press>
-        <Text style={s.selection}>{selectionDisclosure(plan, selected)}</Text>
+        {phase === 'ready' && selected ? <Text style={s.selection}>{selectionDisclosure(plan, selected)}</Text> : null}
         <Text style={s.legal}>{LEGAL}</Text>
         <View style={s.links}>
           <Press onPress={onRestore} haptic="none" accessibilityLabel="Restore Purchases">
@@ -176,12 +227,12 @@ export default function Paywall() {
   );
 }
 
-function PlanCard(p: { active: boolean; onPress: () => void; label: string; headline: string; note: string; badge?: string; wide?: boolean }) {
+function PlanCard(p: { active: boolean; onPress: () => void; label: string; headline: string; note: string; badge?: string }) {
   return (
     <Press
       onPress={p.onPress}
       accessibilityLabel={`${p.label}. ${p.headline}. ${p.note}${p.active ? '. Selected' : ''}`}
-      style={[p.wide ? s.planWide : s.plan, p.active && s.planActive]}
+      style={[s.plan, p.active && s.planActive]}
     >
       {p.badge ? (
         <View style={s.badge}>
@@ -210,8 +261,12 @@ const s = StyleSheet.create({
   benefitSub: { color: '#96B2AC', fontSize: 13, marginTop: 2 },
   freeBox: { flexDirection: 'row', gap: 10, alignItems: 'center', marginTop: 16, padding: 12, borderRadius: 14, backgroundColor: 'rgba(37,194,122,0.12)' },
   freeText: { color: '#CDEFDD', fontSize: 13, flex: 1, lineHeight: 18 },
-  plan: { flex: 1, borderRadius: 18, padding: 14, borderWidth: 2, borderColor: 'rgba(255,255,255,0.14)', backgroundColor: 'rgba(255,255,255,0.05)' },
-  planWide: { borderRadius: 18, padding: 14, borderWidth: 2, borderColor: 'rgba(255,255,255,0.14)', backgroundColor: 'rgba(255,255,255,0.05)' },
+  stateBox: { marginTop: 22, padding: 18, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.06)', alignItems: 'center', gap: 10 },
+  stateTitle: { color: '#fff', fontSize: 18, fontWeight: '800', textAlign: 'center' },
+  stateText: { color: '#C8ECE6', fontSize: 15, lineHeight: 21, textAlign: 'center' },
+  retry: { marginTop: 6, backgroundColor: '#0E8F7E', borderRadius: 999, paddingHorizontal: 22, paddingVertical: 10 },
+  retryText: { color: '#fff', fontWeight: '700', fontSize: 15 },
+  plan: { flexGrow: 1, flexBasis: '46%', borderRadius: 18, padding: 14, borderWidth: 2, borderColor: 'rgba(255,255,255,0.14)', backgroundColor: 'rgba(255,255,255,0.05)' },
   planActive: { borderColor: '#0E8F7E', backgroundColor: 'rgba(14,143,126,0.22)' },
   badge: { position: 'absolute', top: -11, right: 10, backgroundColor: '#FFA13F', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
   badgeText: { color: '#fff', fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
