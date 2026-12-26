@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActionSheetIOS, Image, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActionSheetIOS, Alert, Image, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { Easing, FadeInDown, FadeIn, LinearTransition, useAnimatedStyle, useSharedValue, withRepeat, withTiming, interpolate } from 'react-native-reanimated';
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -56,13 +56,19 @@ export default function Home() {
     setChip(c);
   };
 
-  const importMenu = () =>
+  const importMenu = () => {
+    // ActionSheetIOS does not exist on Android; go straight to the photo picker there.
+    if (Platform.OS !== 'ios') {
+      importPhotos();
+      return;
+    }
     ActionSheetIOS.showActionSheetWithOptions(
       { options: ['Choose photos', 'Cancel'], cancelButtonIndex: 1 },
       (i) => {
         if (i === 0) importPhotos();
       }
     );
+  };
 
   return (
     <View style={[s.root, { backgroundColor: t.bg, paddingTop: insets.top }]}>

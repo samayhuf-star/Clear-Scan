@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, Text, View } from 'react-native';
-import { Stack, type ErrorBoundaryProps } from 'expo-router';
+import { Stack, usePathname, type ErrorBoundaryProps } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -12,6 +12,7 @@ import { initPurchases } from '../lib/purchases';
 import { applyPushConsent } from '../lib/push';
 import { Press } from '../components/Press';
 import { AppErrorBoundary, ErrorFallback } from '../components/ErrorBoundary';
+import { BannerSlot, initAds, maybeShowInterstitial } from '../lib/ads';
 
 function LockGate({ children }: { children: React.ReactNode }) {
   const t = useTheme();
@@ -58,10 +59,21 @@ function LockGate({ children }: { children: React.ReactNode }) {
 
 function RootLayoutInner() {
   const t = useTheme();
+  const pathname = usePathname();
+  const prevPath = useRef(pathname);
   useEffect(() => {
     initPurchases().catch(() => {});
     applyPushConsent();
+    void initAds();
   }, []);
+
+  // Natural pause: leaving a screen (e.g. closing a document). Capped inside maybeShowInterstitial.
+  useEffect(() => {
+    if (prevPath.current !== pathname) {
+      prevPath.current = pathname;
+      maybeShowInterstitial();
+    }
+  }, [pathname]);
 
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: t.bg }}>
@@ -79,6 +91,7 @@ function RootLayoutInner() {
             <Stack.Screen name="totals" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="paywall" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
           </Stack>
+          <BannerSlot />
         </LockGate>
       </SafeAreaProvider>
     </GestureHandlerRootView>

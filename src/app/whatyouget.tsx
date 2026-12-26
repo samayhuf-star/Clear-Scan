@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -65,9 +65,11 @@ export default function WhatYouGet() {
         <Press haptic="medium" onPress={() => start(true)} style={s.cta}>
           <Text style={s.ctaText}>Start free, scan now</Text>
         </Press>
-        <Press onPress={() => { kvSet('onboarded', '1'); router.replace('/'); setTimeout(() => router.push('/paywall'), 250); }} style={{ marginTop: 14, alignItems: 'center' }}>
-          <Text style={s.link}>See Keptly Plus</Text>
-        </Press>
+        {Platform.OS !== 'android' && (
+          <Press onPress={() => { kvSet('onboarded', '1'); router.replace('/'); setTimeout(() => router.push('/paywall'), 250); }} style={{ marginTop: 14, alignItems: 'center' }}>
+            <Text style={s.link}>See Keptly Plus</Text>
+          </Press>
+        )}
       </View>
       <ProcessingOverlay progress={progress} />
     </View>

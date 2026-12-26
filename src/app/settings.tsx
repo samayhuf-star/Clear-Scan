@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Linking, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Linking, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -63,8 +63,8 @@ export default function Settings() {
         <Row
           icon="sparkles"
           label={plus ? 'Keptly Plus is active' : 'Get Keptly Plus'}
-          sub={plus ? 'Thank you for supporting Keptly' : 'Auto-sort and Word or Markdown export'}
-          onPress={plus ? () => Linking.openURL('https://apps.apple.com/account/subscriptions') : () => router.push('/paywall')}
+          sub={plus ? (Platform.OS === 'android' ? 'Auto-sort and Word or Markdown export are unlocked' : 'Thank you for supporting Keptly') : 'Auto-sort and Word or Markdown export'}
+          onPress={Platform.OS === 'android' ? undefined : plus ? () => Linking.openURL('https://apps.apple.com/account/subscriptions') : () => router.push('/paywall')}
         />
         <Row
           icon="lock-closed"
@@ -88,7 +88,7 @@ export default function Settings() {
             'No watermark on any scan, on any plan.',
             'OCR is free and runs on your iPhone.',
             'No account. Scans are never uploaded.',
-            'No ads and no tracking SDKs.',
+            Platform.OS === 'android' ? 'No account needed. Scans are never uploaded.' : 'No ads and no tracking SDKs.',
           ].map((l) => (
             <View key={l} style={{ flexDirection: 'row', gap: 8 }}>
               <Ionicons name="checkmark" size={16} color={t.good} style={{ marginTop: 2 }} />
@@ -97,7 +97,8 @@ export default function Settings() {
           ))}
         </View>
 
-        <Row icon="refresh" label="Restore Purchases" onPress={async () => {
+        {Platform.OS !== 'android' && (
+                <Row icon="refresh" label="Restore Purchases" onPress={async () => {
           try {
             const ok = await restore();
             Alert.alert(ok ? 'Restored' : PURCHASE_COPY.nothingToRestoreTitle, ok ? 'Keptly Plus is active again.' : PURCHASE_COPY.nothingToRestoreBody);
@@ -106,6 +107,7 @@ export default function Settings() {
             Alert.alert(alert.title, alert.message);
           }
         }} />
+        )}
         <Row icon="help-circle" label="How to use Keptly" sub="Scan, books, filters, PDF, deadlines" onPress={() => router.push('/howto')} />
         <Row icon="star" label="Rate Keptly" onPress={async () => { if (await StoreReview.hasAction()) StoreReview.requestReview(); }} />
         <Row icon="mail" label="Contact support" sub={CONFIG.supportEmail} onPress={() => Linking.openURL(`mailto:${CONFIG.supportEmail}?subject=Keptly%20support`)} />

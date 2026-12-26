@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Platform, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import Animated, { Extrapolation, FadeInDown, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
@@ -179,7 +179,7 @@ export default function Onboarding() {
     kvSet('onboarded', '1');
     router.replace('/');
     // Full-screen paywall right after the last onboarding screen (it has a close button and Restore).
-    setTimeout(() => router.push('/paywall'), 250);
+    if (Platform.OS !== 'android') setTimeout(() => router.push('/paywall'), 250); // Android is free with ads: no onboarding paywall
     if (tryScan) setTimeout(() => scan(), 350);
   };
 

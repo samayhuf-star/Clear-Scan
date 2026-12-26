@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Press } from '../components/Press';
@@ -29,6 +29,11 @@ const PLAN_LABEL: Record<PlanId, string> = {
 };
 
 export default function Paywall() {
+  if (Platform.OS === 'android') return <Redirect href="/" />;
+  return <PaywallScreen />;
+}
+
+function PaywallScreen() {
   const insets = useSafeAreaInsets();
   const plus = usePlus();
   const [offer, setOffer] = useState<Offer>(emptyOffer());
